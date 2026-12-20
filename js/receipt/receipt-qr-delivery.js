@@ -1,3 +1,4 @@
+import { receiptDisplayText } from './receipt-display-policy.js';
 import { createRuntimeId } from '../core/platform-compat.js';
 
 function normalizedReceiptNumber(value) {
@@ -48,10 +49,10 @@ function qrCachePath(filename, createShareId) {
 function nativePayload(model, uri) {
   const receiptNumber = normalizedReceiptNumber(model?.receiptNumber);
   return {
-    title: `領収証QR ${receiptNumber}`,
+    title: `${receiptDisplayText(model, '領収証')}QR ${receiptNumber}`,
     text: `領収番号: ${receiptNumber}`,
     files: [uri],
-    dialogTitle: '領収証QRの保存先を選択',
+    dialogTitle: receiptDisplayText(model, '領収証QRの保存先を選択'),
   };
 }
 

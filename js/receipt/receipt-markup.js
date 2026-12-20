@@ -1,3 +1,4 @@
+import { includedTaxAmount, INCLUDED_TAX_LABEL, receiptDisplayText } from './receipt-display-policy.js';
 import { escapeHtml } from '../utils/html.js';
 
 function yen(value) {
@@ -41,6 +42,8 @@ function tripFactRow(label, value) {
  * public QR delivery explicitly disables trip data and the in-app QR issuance stamp.
  */
 export function receiptMarkup(model = {}, { includeTripDetails = true, includeQr = true } = {}) {
+  const tax = includedTaxAmount(model);
+  const title = receiptDisplayText(model, '領収証');
   const issuer = model.issuer && typeof model.issuer === 'object' ? model.issuer : {};
   const options = Array.isArray(model.optionDetails) ? model.optionDetails : [];
   const addressee = model.addressee
@@ -51,8 +54,6 @@ export function receiptMarkup(model = {}, { includeTripDetails = true, includeQr
   const issuerName = issuer.name ? `<p class="receipt-issuer-name">${escapeHtml(issuer.name)}</p>` : '';
   const note = model.note ? `<p class="receipt-note">但し　${escapeHtml(model.note)}</p>` : '';
   const trip = [model.companyName, model.carNumber].filter(Boolean).map(escapeHtml).join(' ・ ');
-  const route = includeTripDetails && model.routeText
-    ? `<div class="receipt-trip-route"><dt>経路</dt><dd>${escapeHtml(model.routeText)}</dd></div>` : '';
   const optionRows = options.map((option) => feeRow(option?.label || '', option?.amount)).join('');
   const daySurchargePercentFee = nonNegativeIntegerYen(model.daySurchargePercentFee);
   const daySurchargeFixedFee = nonNegativeIntegerYen(model.daySurchargeFixedFee);
@@ -65,16 +66,15 @@ export function receiptMarkup(model = {}, { includeTripDetails = true, includeQr
       ${tripFactRow('実車時間', model.serviceDurationText || '00:00:00')}
       ${tripFactRow('待機時間', model.waitDurationText || '00:00:00')}
     </dl>
-    ${route}
     ${trip ? `<p class="receipt-trip-reference">走行記録　${trip}</p>` : ''}` : '';
-  const qr = includeQr ? `<section class="receipt-qr" aria-label="領収証をQRで受け取る">
-      <canvas data-receipt-qr-canvas width="256" height="256" aria-label="領収証受取QRコード"></canvas>
-      <div><strong>読み取って領収証を保存</strong><span>宛名・走行情報は含まれません</span></div>
+  const qr = includeQr ? `<section class="receipt-qr" aria-label="${title}をQRで受け取る">
+      <canvas data-receipt-qr-canvas width="256" height="256" aria-label="${title}受取QRコード"></canvas>
+      <div><strong>読み取って${title}を保存</strong><span>宛名・走行情報は含まれません</span></div>
     </section>` : '';
 
-  return `<article class="receipt-document" aria-label="領収証">
+  return `<article class="receipt-document" aria-label="${title}">
     <header class="receipt-document-header">
-      <div><p class="receipt-kicker">DRIVING SERVICE RECEIPT</p><h1>領収証</h1></div>
+      <div><p class="receipt-kicker">DRIVING SERVICE RECEIPT</p><h1>${title}</h1></div>
       ${issuedDate}
     </header>
     ${addressee}
@@ -88,7 +88,7 @@ export function receiptMarkup(model = {}, { includeTripDetails = true, includeQr
       ${feeRow('待機料金', model.waitFee)}
       ${feeRow('オプション料金', model.optionFee)}
       ${optionRows}
-      ${feeRow('合計', model.totalFare, 'is-total')}
+      ${feeRow('合計', model.totalFare, 'is-total')}${tax === null ? '' : `\n      ${feeRow(INCLUDED_TAX_LABEL, tax, 'is-subordinate')}`}
     </dl>
     ${tripDetails}
     <footer class="receipt-document-footer">
