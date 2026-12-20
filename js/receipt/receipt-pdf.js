@@ -1,3 +1,4 @@
+import { includedTaxAmount, INCLUDED_TAX_LABEL, receiptDisplayText } from './receipt-display-policy.js';
 import {
   createReceiptQrMatrix,
   paintReceiptQrCanvas,
@@ -38,6 +39,7 @@ function surchargeRows(labels, percentFee, fixedFee, totalFee) {
 }
 
 export function receiptPdfContent(model = {}) {
+  const tax = includedTaxAmount(model);
   const issuer = model.issuer && typeof model.issuer === 'object' ? model.issuer : {};
   const options = Array.isArray(model.optionDetails) ? model.optionDetails : [];
   const hideTripDetails = model.hideTripDetails === true;
@@ -45,7 +47,7 @@ export function receiptPdfContent(model = {}) {
   const issueText = model.issuedDateTime || model.issuedDate || '';
 
   return {
-    title: '領収証',
+    title: receiptDisplayText(model, '領収証'),
     addressee: model.addressee ? `${model.addressee} 様` : '',
     total: yen(model.totalFare),
     issuedAt: issueText ? `発行日時  ${issueText}` : '',
@@ -67,13 +69,13 @@ export function receiptPdfContent(model = {}) {
       ['オプション料金', yen(model.optionFee), 'normal'],
       ...options.map((option) => [option?.label || '', yen(option?.amount), 'subordinate']),
       ['合計', yen(model.totalFare), 'total'],
+      ...(tax === null ? [] : [[INCLUDED_TAX_LABEL, yen(tax), 'subordinate']]),
     ],
     tripFacts: hideTripDetails ? [] : [
       ['走行距離', model.distanceText || '0.0 km'],
       ['実車時間', model.serviceDurationText || '00:00:00'],
       ['待機時間', model.waitDurationText || '00:00:00'],
     ],
-    routeText: !hideTripDetails && model.routeText ? `経路  ${model.routeText}` : '',
     tripReference: trip ? `走行記録  ${trip}` : '',
     issuerRows: [
       ...(issuer.name ? [['発行者', issuer.name]] : []),
@@ -369,16 +371,6 @@ function drawReceiptPage(context, content, { qr = null } = {}) {
   if (content.tripFacts.length > 0) {
     drawTripFacts(context, content.tripFacts, overflow, { left, right, top: tripTop });
   }
-  if (content.routeText) {
-    context.textAlign = 'left';
-    context.fillStyle = '#526078';
-    setFont(context, 18, 500);
-    context.fillText(
-      clippedLine(context, content.routeText, right - left, overflow, '経路'),
-      left,
-      tripTop + 135,
-    );
-  }
   if (content.tripReference) {
     context.textAlign = 'left';
     context.fillStyle = '#526078';
@@ -386,11 +378,11 @@ function drawReceiptPage(context, content, { qr = null } = {}) {
     context.fillText(
       clippedLine(context, content.tripReference, right - left, overflow, '走行記録'),
       left,
-      tripTop + (content.routeText ? 170 : 135),
+      tripTop + 135,
     );
   }
 
-  const footerTop = Math.max(tripTop + (content.routeText ? 225 : 190), 1435);
+  const footerTop = Math.max(tripTop + 190, 1435);
   drawLine(context, left, footerTop - 30, right, footerTop - 30, '#cbd5e1', 2);
   context.textAlign = 'left';
   const issuerValueWidth = qr ? 410 : 480;
@@ -569,7 +561,7 @@ function renderContinuationImages(entries, content, documentRef, atobFn) {
     context.fillText('DRIVING SERVICE RECEIPT', left, 82);
     context.fillStyle = '#172033';
     setFont(context, 44, 700, FONT_SERIF);
-    context.fillText('領収証（続き）', left, 146);
+    context.fillText(`${content.title}（続き）`, left, 146);
     context.textAlign = 'right';
     setFont(context, 17, 700);
     context.fillText(truncateToWidth(context, content.receiptNumber, 470), right, 126);

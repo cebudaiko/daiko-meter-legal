@@ -1,4 +1,6 @@
+import { IOS_SIMPLE_RECEIPT_POLICY } from './receipt-display-policy.js';
 const PREFIX = 'r1.';
+const TAX_PREFIX = 'r2.';
 const MAX_COMPRESSED_BYTES = 4_096;
 const MAX_BASE64URL_CHARS = Math.ceil((MAX_COMPRESSED_BYTES * 8) / 6);
 export const MAX_RECEIPT_QR_DECOMPRESSED_BYTES = 16_384;
@@ -77,15 +79,17 @@ function publicIssuer(value) {
   };
 }
 
-function validatedPublicReceipt(value) {
-  if (!hasOnlyKeys(value, PUBLIC_KEYS)) throw payloadError('unknown public receipt fields');
-  if (value.v !== 1) throw payloadError('unsupported receipt version');
+function validatedPublicReceipt(value, version) {
+  const tax = version === 2;
+  if (!hasOnlyKeys(value, tax ? [...PUBLIC_KEYS, 'displayPolicy'] : PUBLIC_KEYS)) throw payloadError('unknown public receipt fields');
+  if (value.v !== version || (tax && value.displayPolicy !== IOS_SIMPLE_RECEIPT_POLICY)) throw payloadError('unsupported receipt version or policy');
   if (!hasOnlyKeys(value.fees, FEE_KEYS)) throw payloadError('unknown fee fields');
   if (!hasOnlyKeys(value.issuer, ISSUER_KEYS)) throw payloadError('unknown issuer fields');
   if (!Array.isArray(value.options) || value.options.length > MAX_OPTIONS) throw payloadError('invalid options');
 
   return {
-    v: 1,
+    v: version,
+    ...(tax ? { displayPolicy: IOS_SIMPLE_RECEIPT_POLICY } : {}),
     n: requiredString(value.n, 64, 'receipt number'),
     at: requiredString(value.at, 64, 'issued datetime'),
     total: yen(value.total, { name: 'total' }),
@@ -154,8 +158,10 @@ function encodeJson(value) {
 
 export function publicReceiptFromModel(model = {}) {
   if (!isPlainObject(model)) throw payloadError('receipt model must be an object');
+  const tax = model.displayPolicy === IOS_SIMPLE_RECEIPT_POLICY;
   return {
-    v: 1,
+    v: tax ? 2 : 1,
+    ...(tax ? { displayPolicy: IOS_SIMPLE_RECEIPT_POLICY } : {}),
     n: sourceString(model.receiptNumber, 64, 'receipt number'),
     at: sourceString(model.issuedDateTime, 64, 'issued datetime'),
     total: yen(model.totalFare, { name: 'total' }),
@@ -187,12 +193,13 @@ export function encodeReceiptQrFragment(model, { compress } = {}) {
     throw payloadError('receipt payload compression failed');
   }
   if (compressed.byteLength > MAX_COMPRESSED_BYTES) throw payloadError('receipt QR payload is too large');
-  return `${PREFIX}${toBase64Url(compressed)}`;
+  return `${data.v === 2 ? TAX_PREFIX : PREFIX}${toBase64Url(compressed)}`;
 }
 
 export function decodeReceiptQrFragment(fragment, { decompress } = {}) {
   if (typeof decompress !== 'function') throw payloadError('decompression is unavailable');
-  if (typeof fragment !== 'string' || !fragment.startsWith(PREFIX)) throw payloadError('unsupported receipt payload version');
+  if (typeof fragment !== 'string' || (!fragment.startsWith(PREFIX) && !fragment.startsWith(TAX_PREFIX))) throw payloadError('unsupported receipt payload version');
+  const version = fragment.startsWith(TAX_PREFIX) ? 2 : 1;
   const compressed = fromBase64Url(fragment.slice(PREFIX.length));
   if (compressed.byteLength > MAX_COMPRESSED_BYTES) throw payloadError('receipt QR payload is too large');
   let inflated;
@@ -213,7 +220,7 @@ export function decodeReceiptQrFragment(fragment, { decompress } = {}) {
   if (!hasOnlyKeys(envelope, ['data', 'check']) || typeof envelope.check !== 'string' || !/^[0-9a-f]{16}$/.test(envelope.check)) {
     throw payloadError('receipt payload envelope is invalid');
   }
-  const data = validatedPublicReceipt(envelope.data);
+  const data = validatedPublicReceipt(envelope.data, version);
   if (fnv1a64(encodeJson(data)) !== envelope.check) throw payloadError('receipt payload checksum does not match');
   return data;
 }

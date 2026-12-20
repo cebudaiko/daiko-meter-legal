@@ -1,3 +1,4 @@
+import { IOS_SIMPLE_RECEIPT_POLICY, receiptDisplayText } from './receipt-display-policy.js';
 import { decodeReceiptQrFragment } from './receipt-qr-payload.js';
 import { loadReceiptQrRuntime } from './receipt-qr-runtime.js';
 import { buildReceiptPdf } from './receipt-pdf.js';
@@ -18,8 +19,8 @@ function fragmentFrom(locationRef) {
   return hash.slice(1);
 }
 
-function invalidMarkup() {
-  return `<section class="receipt-public-error" role="alert"><h1>${INVALID_MESSAGE}</h1><p>QRコードをもう一度読み取るか、発行元へご確認ください。</p></section>`;
+function invalidMarkup(message = INVALID_MESSAGE) {
+  return `<section class="receipt-public-error" role="alert"><h1>${message}</h1><p>QRコードをもう一度読み取るか、発行元へご確認ください。</p></section>`;
 }
 
 async function decodePublicFragment(fragment, { decodeFragment, loadRuntime }) {
@@ -30,12 +31,13 @@ async function decodePublicFragment(fragment, { decodeFragment, loadRuntime }) {
 
 /** Maps only QR-schema receipt fields into the rendering/PDF model. */
 export function publicReceiptToDisplayModel(value) {
-  if (!value || typeof value !== 'object' || value.v !== 1) throw new TypeError('Unsupported public receipt');
+  if (!value || typeof value !== 'object' || (value.v !== 1 && !(value.v === 2 && value.displayPolicy === IOS_SIMPLE_RECEIPT_POLICY))) throw new TypeError('Unsupported public receipt');
   const fees = value.fees ?? {};
   return {
     receiptNumber: value.n,
     issuedDateTime: value.at,
     totalFare: value.total,
+    ...(value.v === 2 ? { displayPolicy: IOS_SIMPLE_RECEIPT_POLICY } : {}),
     baseFare: fees.base,
     daySurchargeFee: fees.day,
     winterSurchargeFee: fees.winter,
@@ -81,20 +83,34 @@ export async function mountPublicReceipt({
   const status = requiredElement(documentRef, 'receiptPublicStatus');
   const downloadButton = requiredElement(documentRef, 'receiptPublicDownload');
   const printButton = requiredElement(documentRef, 'receiptPublicPrint');
+  // The prefix selects fixed loading/error wording only. Tax data is accepted
+  // exclusively after decoding and validating the complete payload.
+  const requestedDisplay = typeof locationRef?.hash === 'string' && locationRef.hash.startsWith('#r2.')
+    ? { displayPolicy: IOS_SIMPLE_RECEIPT_POLICY } : {};
+  if (requestedDisplay.displayPolicy === IOS_SIMPLE_RECEIPT_POLICY) {
+    documentRef.title = receiptDisplayText(requestedDisplay, documentRef.title || '');
+    for (const node of documentRef.querySelectorAll?.('.receipt-public-header p, .receipt-public-header h1') ?? []) {
+      node.textContent = receiptDisplayText(requestedDisplay, node.textContent);
+    }
+    const tools = documentRef.querySelector?.('.receipt-public-tools');
+    if (tools) tools.setAttribute('aria-label', receiptDisplayText(requestedDisplay, tools.getAttribute('aria-label') || ''));
+    status.textContent = '領収書データを読み取っています。';
+  }
   let model;
   try {
     const decoded = await decodePublicFragment(fragmentFrom(locationRef), { decodeFragment, loadRuntime });
     model = publicReceiptToDisplayModel(decoded);
   } catch {
-    documentRoot.innerHTML = invalidMarkup();
-    status.textContent = INVALID_MESSAGE;
+    const message = receiptDisplayText(requestedDisplay, INVALID_MESSAGE);
+    documentRoot.innerHTML = invalidMarkup(message);
+    status.textContent = message;
     downloadButton.disabled = true;
     printButton.disabled = true;
     return 'invalid';
   }
 
   documentRoot.innerHTML = receiptMarkup(model, { includeTripDetails: false, includeQr: false });
-  status.textContent = READY_MESSAGE;
+  status.textContent = receiptDisplayText(model, READY_MESSAGE);
   downloadButton.disabled = false;
   printButton.disabled = false;
 
