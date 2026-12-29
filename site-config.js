@@ -1,4 +1,4 @@
-export const APP_STORE_URL = '';
+export const APP_STORE_URL = 'https://apps.apple.com/jp/app/id6816179108';
 export const GOOGLE_PLAY_URL = '';
 
 const STORE_RULES = {
